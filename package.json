@@ -1,0 +1,33 @@
+{
+  "name": "demobench-opensource",
+  "private": true,
+  "version": "1.0.0",
+  "description": "DemoBench Open Source — a self-hostable, one-shot AI model benchmark engine.",
+  "license": "MIT",
+  "packageManager": "npm@11.14.1",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "start": "turbo run start",
+    "typecheck": "turbo run typecheck",
+    "clean": "turbo run clean && rm -rf node_modules",
+    "db:push": "npm run db:push --workspace @demobench/database"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "prettier": "^3.4.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  }
+}

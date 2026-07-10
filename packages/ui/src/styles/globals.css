@@ -1,0 +1,160 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   DemoBench design tokens
+
+   Two complete themes. Dark is the default (`suppressHydrationWarning` on <html>
+   plus next-themes handles the class swap before paint, so there is no flash).
+
+   The accent is green throughout — buttons, links, active navigation, the hero
+   accent line, and the upvoted state. Provider brand colours are defined
+   separately below and are NOT themed: an OpenAI chip must read as OpenAI in
+   both themes, or the comparison grid stops being scannable.
+
+   Colours are in oklch so that lightening or darkening a hue keeps its
+   perceived saturation, which hex-space adjustments do not.
+   ========================================================================== */
+
+@layer base {
+  :root {
+    /* --- Light theme ---------------------------------------------------- */
+    --background: 0 0% 100%;
+    --foreground: 240 10% 8%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 8%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 8%;
+
+    /* Green accent. Darker in light mode so white text on it clears AA. */
+    --primary: 142 71% 35%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 6% 20%;
+
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 46%;
+
+    --accent: 142 60% 95%;
+    --accent-foreground: 142 71% 25%;
+
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 142 71% 35%;
+    --warning: 38 92% 45%;
+
+    --border: 240 6% 90%;
+    --input: 240 6% 90%;
+    --ring: 142 71% 35%;
+
+    --radius: 0.625rem;
+
+    /* Surface used behind artifact previews; always light so artifacts that
+       assume a white page still read correctly. */
+    --artifact-surface: 0 0% 100%;
+  }
+
+  .dark {
+    /* --- Dark theme (default) ------------------------------------------- */
+    --background: 240 10% 4%;
+    --foreground: 0 0% 98%;
+
+    --card: 240 8% 7%;
+    --card-foreground: 0 0% 98%;
+
+    --popover: 240 8% 7%;
+    --popover-foreground: 0 0% 98%;
+
+    /* Brighter green on dark, where the surrounding luminance is low. */
+    --primary: 142 69% 48%;
+    --primary-foreground: 240 10% 4%;
+
+    --secondary: 240 6% 12%;
+    --secondary-foreground: 0 0% 90%;
+
+    --muted: 240 6% 12%;
+    --muted-foreground: 240 5% 60%;
+
+    --accent: 142 40% 14%;
+    --accent-foreground: 142 69% 60%;
+
+    --destructive: 0 70% 55%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 142 69% 48%;
+    --warning: 38 92% 58%;
+
+    --border: 240 6% 16%;
+    --input: 240 6% 16%;
+    --ring: 142 69% 48%;
+
+    --artifact-surface: 0 0% 100%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings:
+      'rlig' 1,
+      'calt' 1;
+  }
+
+  /* Tabular figures everywhere numbers are compared column-to-column: token
+     counts, latencies, and costs must line up across rows to be scannable. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Respect the OS setting rather than animating regardless. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* A visible, high-contrast focus ring in both themes. Never remove this. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}
+
+@layer utilities {
+  /* The hero's accented line ("One Shot.") and other gradient text. */
+  .text-gradient-accent {
+    @apply bg-gradient-to-r from-primary to-emerald-400 bg-clip-text text-transparent;
+  }
+
+  /* Subtle top-lit border used on cards in the comparison grid. */
+  .surface-card {
+    @apply rounded-xl border border-border bg-card shadow-sm;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border;
+  }
+}
