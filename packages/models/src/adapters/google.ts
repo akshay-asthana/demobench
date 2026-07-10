@@ -94,6 +94,11 @@ export const googleAdapter: ModelAdapter = {
           'x-goog-api-key': credentials.apiKey,
         },
         body: JSON.stringify({
+          // Gemini carries the system prompt outside `contents`, in its own
+          // field with no role attached.
+          ...(request.system
+            ? { systemInstruction: { parts: [{ text: request.system }] } }
+            : {}),
           // Gemini names the assistant role `model`; sending `assistant` is a
           // 400. Every other provider here uses the OpenAI role names.
           contents: request.messages.map((message) => ({

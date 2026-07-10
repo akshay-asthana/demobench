@@ -24,6 +24,16 @@ export interface GenerateRequest {
    * one-shot run this is always exactly one user message.
    */
   messages: readonly ChatMessage[];
+  /**
+   * Optional system prompt. Absent means the model runs on its own defaults,
+   * which is not the same as an empty string — an empty system prompt is a
+   * present-but-blank instruction, and providers bill it.
+   *
+   * Deliberately not a `ChatMessage` with `role: 'system'`: Anthropic takes it
+   * as a top-level field and Gemini as `systemInstruction`, so only the
+   * OpenAI-shaped adapters can express it as a message at all.
+   */
+  system?: string;
   params: GenerationParams;
   /**
    * Overrides the static catalog for this request.

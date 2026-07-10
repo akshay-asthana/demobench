@@ -3,6 +3,7 @@ export * from './models';
 export * from './catalog';
 export * from './taxonomy';
 export * from './benchmark';
+export * from './system-prompt';
 export * from './conversation';
 export * from './run';
 export * from './auth';

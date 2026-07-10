@@ -57,10 +57,14 @@ function createOpenAICompatibleAdapter(
         const stream = await client.chat.completions.create(
           {
             model: request.modelId,
-            messages: request.messages.map((message) => ({
-              role: message.role,
-              content: message.content,
-            })),
+            messages: [
+              // The one family that really does take a system *message*.
+              ...(request.system ? [{ role: 'system' as const, content: request.system }] : []),
+              ...request.messages.map((message) => ({
+                role: message.role,
+                content: message.content,
+              })),
+            ],
             max_completion_tokens: maxTokens,
             stream: true,
             // Without this, a streamed response reports no token usage at all.

@@ -58,6 +58,9 @@ export const anthropicAdapter: ModelAdapter = {
         {
           model: request.modelId,
           max_tokens: maxTokens,
+          // Anthropic takes the system prompt as a top-level field, never as a
+          // message with `role: 'system'` — sending one is a 400.
+          ...(request.system ? { system: request.system } : {}),
           messages: request.messages.map((message) => ({
             role: message.role,
             content: message.content,

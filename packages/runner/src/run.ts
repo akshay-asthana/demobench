@@ -73,6 +73,11 @@ export interface TurnOptions {
   turnIndex: number;
   /** The models this turn is addressed to — not necessarily all of the run's. */
   targets: readonly ModelTarget[];
+  /**
+   * Optional system prompt, identical for every model in the turn. Absent means
+   * each model runs on its own defaults, which is the benchmark's baseline.
+   */
+  system?: string;
   /** Prior exchanges, per target key. Absent means the model is new to this run. */
   history?: ReadonlyMap<string, readonly HistoryTurn[]>;
   params: GenerationParams;
@@ -117,6 +122,7 @@ export async function executeTurn(options: TurnOptions): Promise<TurnOutcome> {
     turnIndex,
     targets,
     history,
+    system,
     params,
     credentials,
     models = catalogModelLookup,
@@ -142,6 +148,7 @@ export async function executeTurn(options: TurnOptions): Promise<TurnOutcome> {
       target,
       composedPrompt,
       history: history?.get(targetKey(target)) ?? [],
+      ...(system ? { system } : {}),
       params,
       credentials,
       models,
@@ -180,6 +187,7 @@ export interface TargetOptions {
   /** Already composed for this turn. Never re-composed here. */
   composedPrompt: string;
   history: readonly HistoryTurn[];
+  system?: string;
   params: GenerationParams;
   credentials: CredentialLookup;
   models: ModelLookup;
@@ -197,7 +205,7 @@ export interface TargetOptions {
  * would be running a different one.
  */
 export async function executeTarget(options: TargetOptions): Promise<TargetOutcome> {
-  const { target, composedPrompt, history, params, credentials, models, timeoutMs, onEvent, signal } =
+  const { target, composedPrompt, history, system, params, credentials, models, timeoutMs, onEvent, signal } =
     options;
   const key = targetKey(target);
   const startedAt = new Date();
@@ -220,6 +228,7 @@ export async function executeTarget(options: TargetOptions): Promise<TargetOutco
         {
           modelId: target.modelId,
           messages,
+          ...(system ? { system } : {}),
           params,
           ...(descriptor ? { descriptor } : {}),
           ...(signal ? { signal } : {}),
