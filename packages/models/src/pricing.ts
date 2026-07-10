@@ -1,4 +1,4 @@
-import type { CostBreakdown, ModelTarget, TokenUsage } from '@demobench/shared';
+import type { CostBreakdown, ModelDescriptor, ModelTarget, TokenUsage } from '@demobench/shared';
 import { ZERO_COST } from '@demobench/shared';
 import { findModel } from './catalog';
 
@@ -19,12 +19,17 @@ const PER_MILLION = 1_000_000;
  *
  * A model absent from the catalog returns `priced: false` rather than a made-up
  * number, so the UI can say "unpriced" instead of quietly reporting $0.
+ *
+ * `descriptor` overrides the catalog. The hosted app stores prices in Postgres,
+ * per source: the same model costs one amount through Anthropic and another
+ * through OpenRouter, and the caller knows which one is live.
  */
 export function computeCost(
   target: Pick<ModelTarget, 'provider' | 'modelId'>,
   usage: TokenUsage,
+  descriptor?: ModelDescriptor,
 ): CostBreakdown {
-  const model = findModel(target);
+  const model = descriptor ?? findModel(target);
   if (!model) return ZERO_COST;
 
   const { pricing } = model;
@@ -66,16 +71,21 @@ export function estimateCost(
   targets: readonly ModelTarget[],
   promptTokens: number,
   assumedOutputTokens: number,
+  lookup: (target: Pick<ModelTarget, 'provider' | 'modelId'>) => ModelDescriptor | undefined = findModel,
 ): CostBreakdown {
   return sumCosts(
     targets.map((target) =>
-      computeCost(target, {
-        promptTokens,
-        completionTokens: assumedOutputTokens,
-        totalTokens: promptTokens + assumedOutputTokens,
-        cachedPromptTokens: 0,
-        reasoningTokens: 0,
-      }),
+      computeCost(
+        target,
+        {
+          promptTokens,
+          completionTokens: assumedOutputTokens,
+          totalTokens: promptTokens + assumedOutputTokens,
+          cachedPromptTokens: 0,
+          reasoningTokens: 0,
+        },
+        lookup(target),
+      ),
     ),
   );
 }

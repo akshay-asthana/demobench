@@ -74,11 +74,12 @@ export const googleAdapter: ModelAdapter = {
     credentials: ProviderCredentials,
   ): Promise<GenerateResult> {
     const baseUrl = credentials.baseUrl ?? PROVIDERS.google.baseUrl;
-    const descriptor = findModel({ provider: 'google', modelId: request.modelId });
+    const descriptor = request.descriptor ?? findModel({ provider: 'google', modelId: request.modelId });
     const acceptsSampling = descriptor?.supportsSamplingParams ?? true;
     const maxOutputTokens = resolveMaxOutputTokens(
       { provider: 'google', modelId: request.modelId },
       request.params.maxOutputTokens,
+      descriptor,
     );
 
     const timer = new LatencyTimer();
@@ -93,7 +94,12 @@ export const googleAdapter: ModelAdapter = {
           'x-goog-api-key': credentials.apiKey,
         },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: request.prompt }] }],
+          // Gemini names the assistant role `model`; sending `assistant` is a
+          // 400. Every other provider here uses the OpenAI role names.
+          contents: request.messages.map((message) => ({
+            role: message.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: message.content }],
+          })),
           generationConfig: {
             maxOutputTokens,
             ...(acceptsSampling

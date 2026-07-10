@@ -2,58 +2,47 @@
 
 import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { cn } from '@demobench/utils';
 
-const OPTIONS = [
-  { value: 'light', label: 'Light', Icon: Sun },
-  { value: 'dark', label: 'Dark', Icon: Moon },
-  { value: 'system', label: 'System', Icon: Monitor },
-] as const;
-
 /**
- * A three-way segmented theme switch.
+ * A single light/dark switch. Dark is the default.
  *
- * The server cannot know the resolved theme, so rendering the active state
- * before mount would produce a hydration mismatch. Until mounted we render the
- * same markup with no active styling — the layout never shifts.
+ * Reads `resolvedTheme` rather than `theme`: with `enableSystem` off the two
+ * agree, but the resolved value stays correct if a stored `system` preference
+ * survives from an earlier visit.
+ *
+ * The server cannot know the theme, so before mount the button renders without
+ * an icon. Rendering one early would either flash the wrong glyph or throw a
+ * hydration mismatch; an empty box of the same size does neither.
  */
 export function ThemeToggle({ className }: { className?: string }) {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
 
+  const isDark = resolvedTheme !== 'light';
+  const next = isDark ? 'light' : 'dark';
+
   return (
-    <div
+    <button
+      type="button"
+      onClick={() => setTheme(next)}
+      aria-label={mounted ? `Switch to ${next} theme` : 'Switch theme'}
+      title={mounted ? `Switch to ${next} theme` : undefined}
       className={cn(
-        'inline-flex items-center gap-0.5 rounded-full border border-border bg-secondary/50 p-0.5',
+        'flex size-8 items-center justify-center rounded-full border border-border',
+        'text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground',
         className,
       )}
-      role="radiogroup"
-      aria-label="Colour theme"
     >
-      {OPTIONS.map(({ value, label, Icon }) => {
-        const isActive = mounted && theme === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={isActive}
-            aria-label={label}
-            title={label}
-            onClick={() => setTheme(value)}
-            className={cn(
-              'flex h-7 w-7 items-center justify-center rounded-full transition-colors',
-              'text-muted-foreground hover:text-foreground',
-              isActive && 'bg-background text-foreground shadow-sm',
-            )}
-          >
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        );
-      })}
-    </div>
+      {mounted &&
+        (isDark ? (
+          <Sun className="size-4" aria-hidden="true" />
+        ) : (
+          <Moon className="size-4" aria-hidden="true" />
+        ))}
+    </button>
   );
 }

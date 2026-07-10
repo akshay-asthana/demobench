@@ -1,8 +1,11 @@
 import {
   PROVIDERS,
   ProviderNotConfiguredError,
+  type ModelDescriptor,
+  type ModelTarget,
   type ProviderId,
 } from '@demobench/shared';
+import { findModel } from './catalog';
 import { anthropicAdapter } from './adapters/anthropic';
 import { googleAdapter } from './adapters/google';
 import { openaiAdapter, openrouterAdapter, xaiAdapter } from './adapters/openai-compatible';
@@ -55,3 +58,17 @@ export const envCredentialLookup: CredentialLookup = (provider) => {
 export function configuredProviders(lookup: CredentialLookup): ProviderId[] {
   return (Object.keys(ADAPTERS) as ProviderId[]).filter((provider) => Boolean(lookup(provider)?.apiKey));
 }
+
+/**
+ * Resolves a target to its descriptor: pricing, token ceiling, and whether the
+ * model tolerates sampling parameters.
+ *
+ * Injected for the same reason `CredentialLookup` is. The hosted app resolves
+ * against its admin-managed `models` table, where prices and the output ceiling
+ * are edited without a deploy; the open-source app resolves against the static
+ * catalog. Neither the adapters nor the runner know which.
+ */
+export type ModelLookup = (target: Pick<ModelTarget, 'provider' | 'modelId'>) => ModelDescriptor | undefined;
+
+/** The built-in catalog. The default everywhere a lookup is optional. */
+export const catalogModelLookup: ModelLookup = findModel;

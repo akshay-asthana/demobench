@@ -41,11 +41,14 @@ function createOpenAICompatibleAdapter(
         ...(extraHeaders ? { defaultHeaders: extraHeaders } : {}),
       });
 
-      const descriptor = findModel({ provider, modelId: request.modelId });
+      // The caller's descriptor wins: in the hosted app it comes from the
+      // admin-editable models table, which the static catalog cannot know about.
+      const descriptor = request.descriptor ?? findModel({ provider, modelId: request.modelId });
       const acceptsSampling = descriptor?.supportsSamplingParams ?? true;
       const maxTokens = resolveMaxOutputTokens(
         { provider, modelId: request.modelId },
         request.params.maxOutputTokens,
+        descriptor,
       );
 
       const timer = new LatencyTimer();
@@ -54,7 +57,10 @@ function createOpenAICompatibleAdapter(
         const stream = await client.chat.completions.create(
           {
             model: request.modelId,
-            messages: [{ role: 'user', content: request.prompt }],
+            messages: request.messages.map((message) => ({
+              role: message.role,
+              content: message.content,
+            })),
             max_completion_tokens: maxTokens,
             stream: true,
             // Without this, a streamed response reports no token usage at all.

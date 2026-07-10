@@ -112,30 +112,65 @@ export type UpdateBenchmarkInput = z.infer<typeof updateBenchmarkSchema>;
 
 /* ------------------------------ Runner input ------------------------------ */
 
-export const runBenchmarkSchema = z.object({
-  benchmarkId: z.string().min(1),
-  /**
-   * Deduplicated on `provider:modelId`, so the same model from two different
-   * providers is two valid entries, but the same model from the same provider
-   * twice is not.
-   */
-  targets: z
-    .array(modelTargetSchema)
-    .min(1, 'Select at least one model.')
-    .max(12, 'A single run is capped at 12 models.')
-    .superRefine((targets, ctx) => {
-      const seen = new Set<string>();
-      for (const t of targets) {
-        const key = `${t.provider}:${t.modelId}`;
-        if (seen.has(key)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `Duplicate target: ${key}. The same model from the same provider cannot be run twice in one run.`,
-          });
-        }
-        seen.add(key);
+/**
+ * Deduplicated on `provider:modelId`, so the same model from two different
+ * providers is two valid entries, but the same model from the same provider
+ * twice is not.
+ *
+ * The cap exists because every target is one paid request dispatched in
+ * parallel, not because the comparison grid cannot hold more.
+ */
+export const runTargetsSchema = z
+  .array(modelTargetSchema)
+  .min(1, 'Select at least one model.')
+  .max(24, 'A single run is capped at 24 models.')
+  .superRefine((targets, ctx) => {
+    const seen = new Set<string>();
+    for (const t of targets) {
+      const key = `${t.provider}:${t.modelId}`;
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate target: ${key}. The same model from the same provider cannot be run twice in one run.`,
+        });
       }
-    }),
-  generationParams: generationParamsSchema.optional(),
+      seen.add(key);
+    }
+  });
+
+/**
+ * Starting a run needs a prompt and models — not a benchmark.
+ *
+ * A run is created the moment money is spent, and money is spent before anyone
+ * has decided the results are worth keeping. So a run begins detached, and
+ * `saveRunSchema` attaches it to a benchmark afterwards. Requiring a benchmark
+ * up front would force the operator to name and categorise a comparison before
+ * seeing whether any model produced anything worth naming.
+ */
+export const startRunSchema = z.object({
+  prompt: z.string().min(10, 'A prompt needs at least 10 characters.').max(20_000),
+  targets: runTargetsSchema,
+  generationParams: generationParamsSchema.default(DEFAULT_GENERATION_PARAMS),
+  /** Re-running an already-saved benchmark keeps the association. */
+  benchmarkId: z.string().min(1).optional(),
 });
-export type RunBenchmarkInput = z.infer<typeof runBenchmarkSchema>;
+export type StartRunInput = z.infer<typeof startRunSchema>;
+
+/**
+ * Saving is not publishing.
+ *
+ * Saving turns a scratch run into a named benchmark that only admins can see.
+ * Publishing (`publishRun`) points the public at one saved run. Keeping them
+ * apart is what lets an operator keep a run for reference, or compare two runs
+ * of the same prompt, without either ever being world-readable.
+ */
+export const saveRunSchema = z.object({
+  runId: z.string().min(1),
+  title: z.string().min(3, 'Title must be at least 3 characters.').max(140),
+  slug: slugSchema.optional(),
+  description: z.string().max(2_000).optional(),
+  difficulty: difficultySchema.default('medium'),
+  category: categorySchema,
+  tags: z.array(tagSchema).max(8).default([]),
+});
+export type SaveRunInput = z.infer<typeof saveRunSchema>;

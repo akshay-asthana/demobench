@@ -4,10 +4,14 @@ import { ThemeProvider as NextThemesProvider } from 'next-themes';
 import type { ComponentProps } from 'react';
 
 /**
- * Dark by default, with an explicit light option and a system option.
+ * Two themes, dark by default.
+ *
+ * `enableSystem` is off deliberately: the toggle is a single button, and a
+ * three-state preference behind a two-state control is a control that lies.
+ * Someone who wants light picks light, and it stays light.
  *
  * `disableTransitionOnChange` prevents every themed property on the page from
- * animating at once during a theme swap, which reads as a flash rather than a
+ * animating at once during a swap, which reads as a flash rather than a
  * transition.
  */
 export function ThemeProvider({ children, ...props }: ComponentProps<typeof NextThemesProvider>) {
@@ -15,7 +19,7 @@ export function ThemeProvider({ children, ...props }: ComponentProps<typeof Next
     <NextThemesProvider
       attribute="class"
       defaultTheme="dark"
-      enableSystem
+      enableSystem={false}
       disableTransitionOnChange
       {...props}
     >

@@ -321,8 +321,9 @@ export function catalogByProvider(): Record<ProviderId, readonly ModelDescriptor
 export function resolveMaxOutputTokens(
   target: Pick<ModelTarget, 'provider' | 'modelId'>,
   requested: number,
+  descriptor?: ModelDescriptor,
 ): number {
-  const model = findModel(target);
+  const model = descriptor ?? findModel(target);
   if (!model) return requested;
   return Math.min(requested, model.maxOutputTokens);
 }

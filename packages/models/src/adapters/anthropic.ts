@@ -41,11 +41,14 @@ export const anthropicAdapter: ModelAdapter = {
       ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
     });
 
-    const descriptor = findModel({ provider: 'anthropic', modelId: request.modelId });
+    const descriptor = request.descriptor ?? findModel({ provider: 'anthropic', modelId: request.modelId });
+    // Defaults to false for Anthropic: the frontier models reject sampling
+    // params, so an unknown Claude model is assumed to be one of them.
     const acceptsSampling = descriptor?.supportsSamplingParams ?? false;
     const maxTokens = resolveMaxOutputTokens(
       { provider: 'anthropic', modelId: request.modelId },
       request.params.maxOutputTokens,
+      descriptor,
     );
 
     const timer = new LatencyTimer();
@@ -55,7 +58,10 @@ export const anthropicAdapter: ModelAdapter = {
         {
           model: request.modelId,
           max_tokens: maxTokens,
-          messages: [{ role: 'user', content: request.prompt }],
+          messages: request.messages.map((message) => ({
+            role: message.role,
+            content: message.content,
+          })),
           // Only forward sampling params to models that still accept them.
           ...(acceptsSampling
             ? {
