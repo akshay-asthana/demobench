@@ -48,8 +48,19 @@ export const PERMISSIONS = [
   'benchmark.retry',
   'benchmark.publish',
   'benchmark.feature',
+  /**
+   * Enter a model's answer by hand, and decide whether a result's metrics are
+   * shown to the public.
+   *
+   * Separate from `benchmark.retry` because it is a different kind of act. A
+   * retry re-asks the model and records what came back; a paste asserts what
+   * came back. The person who can do the second one can, in principle, put words
+   * in a model's mouth — so it gets its own permission and its own audit entry.
+   */
+  'result.paste',
   'model.manage',
   'comment.moderate',
+  'submission.moderate',
   'user.view',
   'user.moderate',
   'user.promote',
@@ -67,8 +78,10 @@ const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'benchmark.retry',
     'benchmark.publish',
     'benchmark.feature',
+    'result.paste',
     'model.manage',
     'comment.moderate',
+    'submission.moderate',
     'user.view',
     'user.moderate',
     'analytics.view',

@@ -317,13 +317,23 @@ export function catalogByProvider(): Record<ProviderId, readonly ModelDescriptor
  * tokens from Haiku (64k cap) is fine but asking for 32k from GPT-4o (16k cap)
  * is a hard error, and the run would fail for a reason unrelated to the model's
  * ability to do the task.
+ *
+ * `useModelMaximum` discards the requested number and gives the model its own
+ * ceiling instead. It exists because the shared number is what truncates: a
+ * model cut off mid-document emits unterminated HTML, fails extraction, and is
+ * recorded as having "returned no valid HTML" — a verdict about the cap wearing
+ * the costume of a verdict about the model. See `generationParamsSchema`.
+ *
+ * An unknown model has no ceiling to look up, so the requested value stands. It
+ * is the only number we have.
  */
 export function resolveMaxOutputTokens(
   target: Pick<ModelTarget, 'provider' | 'modelId'>,
   requested: number,
   descriptor?: ModelDescriptor,
+  useModelMaximum = false,
 ): number {
   const model = descriptor ?? findModel(target);
   if (!model) return requested;
-  return Math.min(requested, model.maxOutputTokens);
+  return useModelMaximum ? model.maxOutputTokens : Math.min(requested, model.maxOutputTokens);
 }

@@ -58,6 +58,58 @@ export const RESULT_STATUSES = ['queued', 'streaming', 'succeeded', 'failed'] as
 export const resultStatusSchema = z.enum(RESULT_STATUSES);
 export type ResultStatus = z.infer<typeof resultStatusSchema>;
 
+/**
+ * How an answer reached DemoBench.
+ *
+ *   - `api` — dispatched by the runner. Token counts, latency and cost are
+ *     measured, not asserted.
+ *   - `pasted` — an operator copied the model's answer out of the provider's own
+ *     web UI. This is the only way to benchmark a model whose API refuses the
+ *     request, or which has no API at all. Nothing was measured: metrics are
+ *     whatever the operator chose to type in, and are null when they typed none.
+ *
+ * Deliberately **admin-only**. The public comparison renders a pasted artifact
+ * exactly like an API one, because for the reader the question is "what did this
+ * model produce", and the answer is the same either way. What the public must
+ * never see is a *fabricated measurement*, which is why unknown metrics are null
+ * rather than zero — see `pastedMetricsSchema`.
+ */
+export const RESULT_SOURCES = ['api', 'pasted'] as const;
+export const resultSourceSchema = z.enum(RESULT_SOURCES);
+export type ResultSource = z.infer<typeof resultSourceSchema>;
+
+/**
+ * The metrics an operator may supply by hand on a pasted result, and which an
+ * admin may hide on any result.
+ *
+ * All are nullable. A null is "we do not know", and it renders as `NA` — never
+ * as `0`, which would be a measurement DemoBench never took.
+ */
+export const pastedMetricsSchema = z.object({
+  promptTokens: z.number().int().nonnegative().nullish(),
+  completionTokens: z.number().int().nonnegative().nullish(),
+  latencyMs: z.number().int().nonnegative().nullish(),
+});
+export type PastedMetrics = z.infer<typeof pastedMetricsSchema>;
+
+export const pasteResultSchema = pastedMetricsSchema.extend({
+  runId: z.string().min(1),
+  provider: providerIdSchema,
+  modelId: z.string().min(1),
+  /**
+   * The model's answer, verbatim. Put through the identical HTML extraction an
+   * API answer gets, so a paste with no valid document fails for the same reason
+   * and is never quietly privileged over a model that was asked properly.
+   */
+  completion: z.string().min(1, 'Paste the model’s response first.').max(1_000_000),
+});
+export type PasteResultInput = z.infer<typeof pasteResultSchema>;
+
+export const setResultStatsVisibleSchema = z.object({
+  resultId: z.string().min(1),
+  statsVisible: z.boolean(),
+});
+
 /* -------------------------------------------------------------------------- */
 /*                                   Retries                                   */
 /* -------------------------------------------------------------------------- */

@@ -80,6 +80,7 @@ export const googleAdapter: ModelAdapter = {
       { provider: 'google', modelId: request.modelId },
       request.params.maxOutputTokens,
       descriptor,
+      request.params.useModelMaximum,
     );
 
     const timer = new LatencyTimer();

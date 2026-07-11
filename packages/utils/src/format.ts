@@ -3,12 +3,26 @@
 /* -------------------------------------------------------------------------- */
 
 /**
+ * Every formatter here accepts null.
+ *
+ * A metric is null when DemoBench never measured it — a pasted answer whose
+ * operator did not type in token counts, or a result whose stats an admin has
+ * hidden. That is a different claim from `0`, and the two must never render the
+ * same way, or the reader is told the model answered for free when the truth is
+ * that nobody knows. Null renders as an em-dash, the app's existing "no value"
+ * glyph; `0` still renders as zero.
+ */
+export type MaybeNumber = number | null | undefined;
+
+const NOT_AVAILABLE = '—';
+
+/**
  * Benchmark costs live in an awkward range: a cheap model might cost $0.0003
  * and an expensive reasoning run $2.40. A fixed number of decimals is wrong for
  * one end or the other, so precision follows magnitude.
  */
-export function formatCost(usd: number): string {
-  if (!Number.isFinite(usd) || usd < 0) return '—';
+export function formatCost(usd: MaybeNumber): string {
+  if (usd == null || !Number.isFinite(usd) || usd < 0) return NOT_AVAILABLE;
   if (usd === 0) return '$0';
   if (usd < 0.01) return `$${usd.toFixed(5).replace(/0+$/, '').replace(/\.$/, '')}`;
   if (usd < 1) return `$${usd.toFixed(4)}`;
@@ -17,8 +31,8 @@ export function formatCost(usd: number): string {
 }
 
 /** Compact form for dense tables and chart axes. */
-export function formatCostCompact(usd: number): string {
-  if (!Number.isFinite(usd)) return '—';
+export function formatCostCompact(usd: MaybeNumber): string {
+  if (usd == null || !Number.isFinite(usd)) return NOT_AVAILABLE;
   if (usd === 0) return '$0';
   if (usd < 0.001) return '<$0.001';
   if (usd < 1) return `$${usd.toFixed(3)}`;
@@ -35,22 +49,22 @@ const compactFormatter = new Intl.NumberFormat('en-US', {
 });
 const plainFormatter = new Intl.NumberFormat('en-US');
 
-export function formatNumber(value: number): string {
-  if (!Number.isFinite(value)) return '—';
+export function formatNumber(value: MaybeNumber): string {
+  if (value == null || !Number.isFinite(value)) return NOT_AVAILABLE;
   return plainFormatter.format(Math.round(value));
 }
 
-export function formatCompact(value: number): string {
-  if (!Number.isFinite(value)) return '—';
+export function formatCompact(value: MaybeNumber): string {
+  if (value == null || !Number.isFinite(value)) return NOT_AVAILABLE;
   return value < 1000 ? String(Math.round(value)) : compactFormatter.format(value);
 }
 
-export function formatTokens(tokens: number): string {
+export function formatTokens(tokens: MaybeNumber): string {
   return formatCompact(tokens);
 }
 
-export function formatPercent(fraction: number, decimals = 0): string {
-  if (!Number.isFinite(fraction)) return '—';
+export function formatPercent(fraction: MaybeNumber, decimals = 0): string {
+  if (fraction == null || !Number.isFinite(fraction)) return NOT_AVAILABLE;
   return `${(fraction * 100).toFixed(decimals)}%`;
 }
 

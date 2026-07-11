@@ -49,6 +49,7 @@ export const anthropicAdapter: ModelAdapter = {
       { provider: 'anthropic', modelId: request.modelId },
       request.params.maxOutputTokens,
       descriptor,
+      request.params.useModelMaximum,
     );
 
     const timer = new LatencyTimer();

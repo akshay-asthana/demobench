@@ -8,6 +8,7 @@ export * from './conversation';
 export * from './run';
 export * from './auth';
 export * from './community';
+export * from './submissions';
 export * from './errors';
 export * from './leaderboard';
 export * from './packs';

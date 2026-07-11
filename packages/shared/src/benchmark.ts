@@ -46,13 +46,33 @@ export function composePrompt(userPrompt: string): string {
 /*                             Generation params                               */
 /* -------------------------------------------------------------------------- */
 
+/** The highest `maxOutputTokens` the console will accept, above every model's ceiling. */
+export const MAX_OUTPUT_TOKENS_CEILING = 200_000;
+
 /**
  * Every model in a run receives exactly these parameters. Stored on the run so
  * a benchmark stays reproducible even if the defaults later change.
  */
 export const generationParamsSchema = z.object({
   temperature: z.number().min(0).max(2).default(1),
-  maxOutputTokens: z.number().int().positive().max(200_000).default(32_000),
+  maxOutputTokens: z.number().int().positive().max(MAX_OUTPUT_TOKENS_CEILING).default(32_000),
+  /**
+   * Let every model run to its own API ceiling instead of a shared number.
+   *
+   * This is the one parameter that is deliberately *not* identical across a run,
+   * and it is opt-in for that reason. The ceilings differ by a factor of two or
+   * more (Claude 64k, GPT-5 128k), so a shared `maxOutputTokens` high enough for
+   * the most generous model is a number the others will never reach, while one
+   * low enough for all of them truncates the models that had more to say.
+   *
+   * Truncation is the failure this exists to prevent: a model cut off at the cap
+   * emits an unterminated HTML document, which fails extraction and is recorded
+   * as "returned no valid HTML" — a verdict about the cap, not about the model.
+   * Turning this on trades identical-params purity for answers that are actually
+   * finished. The choice is stored on the run, so a published benchmark always
+   * says which it made.
+   */
+  useModelMaximum: z.boolean().default(false),
   topP: z.number().min(0).max(1).optional(),
   seed: z.number().int().optional(),
 });
@@ -61,6 +81,7 @@ export type GenerationParams = z.infer<typeof generationParamsSchema>;
 export const DEFAULT_GENERATION_PARAMS: GenerationParams = {
   temperature: 1,
   maxOutputTokens: 32_000,
+  useModelMaximum: false,
 };
 
 /* -------------------------------------------------------------------------- */
