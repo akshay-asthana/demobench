@@ -56,8 +56,35 @@ npm run dev            # http://localhost:3000
 ```
 
 Open **Settings**, paste in at least one provider API key, and run your first
-prompt. The SQLite database is created automatically on first boot — there is no
-migration step and nothing to configure.
+prompt.
+
+### Your database
+
+DemoBench keeps everything in **one SQLite file that belongs to you**, created on
+first boot at `./data/demobench.db`. There is no migration step, no Docker, no
+cloud, and no database server to install — `npm run dev` makes the file, creates
+the tables, and that is the whole of the setup.
+
+A few consequences worth knowing:
+
+- **Nothing ships with a database.** The repository has none, and `.gitignore`
+  excludes `data/`, `*.db` and `*.sqlite` — so your prompts, your runs, your
+  generated artifacts and your **API keys** cannot be committed by accident. If
+  you fork this repo, keep those rules.
+- **The file is the backup.** Stop the app and copy `data/demobench.db`
+  somewhere. That is a complete backup, including the keys.
+- **Move it wherever you like** with `DATABASE_PATH`. The parent directory is
+  created for you.
+
+  ```bash
+  DATABASE_PATH=/var/lib/demobench/demobench.db npm run dev
+  ```
+
+- **Start over** by deleting the file. The next boot creates a fresh one — you
+  will need to re-enter your API keys.
+
+The current location is shown on the Settings page, so you always know which file
+you are looking at.
 
 ### Providers
 
@@ -79,10 +106,11 @@ characters — and no key is ever serialised into a page sent to your browser.
 
 ### The rules
 
-1. **Identical input.** The prompt is composed once, then the identical string
-   goes to every model. Two instructions are appended automatically: the
-   *artifact contract* (one self-contained HTML file) and the *one-shot
-   instruction*.
+1. **Identical input.** Every model gets the same system prompt and the same user
+   prompt. The rules of the benchmark — the *artifact contract* (one
+   self-contained HTML file), the *one-shot instruction*, and the reserved
+   Escape key — are sent as the **system prompt**, so the user message is
+   exactly the prompt you wrote and nothing else.
 2. **One shot.** One request per model. There is no retry in the generation path.
 3. **Failure is a result.** A model that returns no valid HTML is recorded as
    failed, with its raw response kept so you can see what it actually said.

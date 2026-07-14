@@ -1,5 +1,5 @@
-import { PROVIDERS, ProviderRequestError } from '@demobench/shared';
-import { findModel, resolveMaxOutputTokens } from '../catalog';
+import { PROVIDERS, ProviderRequestError, type Effort } from '@demobench/shared';
+import { findModel, resolveMaxOutputTokens, thinkingControl } from '../catalog';
 import {
   LatencyTimer,
   toUsage,
@@ -58,6 +58,15 @@ async function* parseSSE(body: ReadableStream<Uint8Array>): AsyncGenerator<strin
   }
 }
 
+/** How much of the output budget each effort level lets Gemini spend thinking. */
+const EFFORT_FRACTION: Readonly<Record<Effort, number>> = {
+  low: 0.1,
+  medium: 0.25,
+  high: 0.5,
+  xhigh: 0.7,
+  max: 0.9,
+};
+
 /**
  * Google Gemini adapter, over the Generative Language API's SSE endpoint.
  *
@@ -75,13 +84,37 @@ export const googleAdapter: ModelAdapter = {
   ): Promise<GenerateResult> {
     const baseUrl = credentials.baseUrl ?? PROVIDERS.google.baseUrl;
     const descriptor = request.descriptor ?? findModel({ provider: 'google', modelId: request.modelId });
-    const acceptsSampling = descriptor?.supportsSamplingParams ?? true;
     const maxOutputTokens = resolveMaxOutputTokens(
       { provider: 'google', modelId: request.modelId },
       request.params.maxOutputTokens,
       descriptor,
       request.params.useModelMaximum,
     );
+
+    /*
+     * Gemini expresses thinking as a token budget rather than a level: 0 turns
+     * it off, -1 hands the decision to the model, and a positive number caps it.
+     * DemoBench's effort levels are therefore spent as a *fraction of the output
+     * budget* — which is also the honest reading of what effort costs here,
+     * since thinking tokens come out of the same allowance as the document.
+     *
+     * Gemini 2.5 Pro cannot have thinking switched off (a budget of 0 is
+     * rejected), so on Pro "off" means the smallest budget it will accept.
+     */
+    const control = thinkingControl({ provider: 'google', modelId: request.modelId }, descriptor);
+    const canDisableThinking = !request.modelId.includes('pro');
+    const thinkingConfig =
+      control === 'budget'
+        ? {
+            thinkingConfig: {
+              thinkingBudget: request.params.thinkingEnabled
+                ? Math.round(maxOutputTokens * EFFORT_FRACTION[request.params.effort ?? 'high'])
+                : canDisableThinking
+                  ? 0
+                  : 128,
+            },
+          }
+        : {};
 
     const timer = new LatencyTimer();
     const url = `${baseUrl}/models/${encodeURIComponent(request.modelId)}:streamGenerateContent?alt=sse`;
@@ -106,15 +139,7 @@ export const googleAdapter: ModelAdapter = {
             role: message.role === 'assistant' ? 'model' : 'user',
             parts: [{ text: message.content }],
           })),
-          generationConfig: {
-            maxOutputTokens,
-            ...(acceptsSampling
-              ? {
-                  temperature: request.params.temperature,
-                  ...(request.params.topP !== undefined ? { topP: request.params.topP } : {}),
-                }
-              : {}),
-          },
+          generationConfig: { maxOutputTokens, ...thinkingConfig },
         }),
         ...(request.signal ? { signal: request.signal } : {}),
       });
@@ -179,7 +204,7 @@ export const googleAdapter: ModelAdapter = {
       modelVersion,
       timeToFirstTokenMs: timer.timeToFirstTokenMs,
       latencyMs: timer.elapsedMs,
-      samplingParamsOmitted: !acceptsSampling,
+      samplingParamsOmitted: true,
     };
   },
 };

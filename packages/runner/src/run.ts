@@ -1,7 +1,9 @@
 import {
+  DemoBenchError,
   EMPTY_USAGE,
   ZERO_COST,
   buildMessages,
+  composeSystemPrompt,
   composeTurn,
   deriveRunStatus,
   targetKey,
@@ -74,8 +76,14 @@ export interface TurnOptions {
   /** The models this turn is addressed to — not necessarily all of the run's. */
   targets: readonly ModelTarget[];
   /**
-   * Optional system prompt, identical for every model in the turn. Absent means
-   * each model runs on its own defaults, which is the benchmark's baseline.
+   * The operator's system prompt, or absent for none.
+   *
+   * Not the string that goes on the wire. The benchmark's own rules — the
+   * artifact contract, the reserved Escape key, the one-shot promise — are
+   * always sent as a system prompt, and this text is appended below them by
+   * `composeSystemPrompt`. So "no system prompt" means "no *operator* system
+   * prompt": every model is still told the rules of the benchmark, and told them
+   * exactly once.
    */
   system?: string;
   /** Prior exchanges, per target key. Absent means the model is new to this run. */
@@ -148,6 +156,7 @@ export async function executeTurn(options: TurnOptions): Promise<TurnOutcome> {
       target,
       composedPrompt,
       history: history?.get(targetKey(target)) ?? [],
+      mode,
       ...(system ? { system } : {}),
       params,
       credentials,
@@ -187,6 +196,9 @@ export interface TargetOptions {
   /** Already composed for this turn. Never re-composed here. */
   composedPrompt: string;
   history: readonly HistoryTurn[];
+  /** Decides which promise the system prompt makes about follow-ups. */
+  mode?: RunMode;
+  /** The operator's system prompt. The benchmark's rules are added around it. */
   system?: string;
   params: GenerationParams;
   credentials: CredentialLookup;
@@ -205,8 +217,25 @@ export interface TargetOptions {
  * would be running a different one.
  */
 export async function executeTarget(options: TargetOptions): Promise<TargetOutcome> {
-  const { target, composedPrompt, history, system, params, credentials, models, timeoutMs, onEvent, signal } =
-    options;
+  const {
+    target,
+    composedPrompt,
+    history,
+    mode = 'one-shot',
+    system,
+    params,
+    credentials,
+    models,
+    timeoutMs,
+    onEvent,
+    signal,
+  } = options;
+
+  // The rules of the benchmark are always sent, whether or not the operator gave
+  // a system prompt of their own — and they are sent *here*, so that a retry and
+  // a model added months later travel the identical path and hear the identical
+  // brief as the models that answered first.
+  const systemPrompt = composeSystemPrompt(mode, system);
   const key = targetKey(target);
   const startedAt = new Date();
   const shot = history.length + 1;
@@ -228,7 +257,7 @@ export async function executeTarget(options: TargetOptions): Promise<TargetOutco
         {
           modelId: target.modelId,
           messages,
-          ...(system ? { system } : {}),
+          system: systemPrompt,
           params,
           ...(descriptor ? { descriptor } : {}),
           ...(signal ? { signal } : {}),
@@ -243,7 +272,18 @@ export async function executeTarget(options: TargetOptions): Promise<TargetOutco
         resolved,
       ),
       timeoutMs,
-      new Error(`${target.provider} exceeded the ${Math.round(timeoutMs / 1000)}s time limit.`),
+      // A `DemoBenchError`, not a bare `Error`: `toUserMessage` only trusts the
+      // former, so a plain one is stored against the result as "Something went
+      // wrong. Please try again." — which is how a five-minute timeout came to
+      // be indistinguishable from a rejected request, and left an operator
+      // debugging a model that had in fact simply run long.
+      new DemoBenchError(
+        'PROVIDER_TIMEOUT',
+        `${target.provider} exceeded the ${Math.round(timeoutMs / 1000)}s time limit.`,
+        {
+          userMessage: `${target.provider} did not finish within ${Math.round(timeoutMs / 60_000)} minutes. Thinking and a high output limit both make this more likely.`,
+        },
+      ),
     );
 
     const extraction = tryExtractHtml(result.completion);

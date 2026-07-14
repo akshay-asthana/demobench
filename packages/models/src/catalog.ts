@@ -1,4 +1,4 @@
-import type { ModelDescriptor, ModelTarget, ProviderId } from '@demobench/shared';
+import type { Effort, ModelDescriptor, ModelTarget, ProviderId } from '@demobench/shared';
 import { targetKey, type ModelTargetKey } from '@demobench/shared';
 
 /**
@@ -294,6 +294,133 @@ const BY_KEY = new Map<ModelTargetKey, ModelDescriptor>(
 
 export function findModel(target: Pick<ModelTarget, 'provider' | 'modelId'>): ModelDescriptor | undefined {
   return BY_KEY.get(targetKey(target));
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                  Thinking                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * How a model's reasoning mode is controlled on the wire.
+ *
+ * This exists because *omitting* the thinking parameter does not mean the same
+ * thing across the Claude family, and assuming it did cost DemoBench every
+ * Sonnet 5 result it ever tried to run: with `thinking` unset, Opus 4.8 answers
+ * with thinking off, while Sonnet 5 answers with adaptive thinking *on*. Left on
+ * with a 32k output budget, Sonnet 5 spends much of that budget reasoning, gets
+ * truncated mid-document, fails HTML extraction, and is recorded as "returned no
+ * valid HTML" — a verdict about the token budget wearing the costume of a
+ * verdict about the model.
+ *
+ * So DemoBench never omits it. Every reasoning model is told explicitly whether
+ * to think, and the run stores which it chose.
+ *
+ *   - `adaptive`   — Anthropic's `thinking: {type: 'adaptive'|'disabled'}` plus
+ *                    `output_config.effort`. Opus 4.8/4.7, Sonnet 5.
+ *   - `always-on`  — thinking cannot be turned off; an explicit `disabled` is a
+ *                    400. Effort still applies. Fable 5, Mythos 5.
+ *   - `effort`     — OpenAI's `reasoning_effort`, whose lowest setting is the
+ *                    off switch. GPT-5 and GPT-5 mini.
+ *   - `openrouter` — OpenRouter's own `reasoning: {effort}` object, which it
+ *                    normalises onto whichever upstream model it is proxying.
+ *   - `budget`     — Gemini's `thinkingConfig.thinkingBudget`, in tokens: 0 is
+ *                    off (where the model permits it) and -1 is "you decide".
+ *   - `none`       — not a reasoning model, *or* a reasoning model with no knob
+ *                    to turn. Every thinking setting is ignored.
+ *
+ * `none` deliberately covers Grok. Grok 4 reasons, but it rejects
+ * `reasoning_effort` outright — only the `grok-3-mini` family and Grok 4.5+ take
+ * it — so sending one would fail the request rather than configure it. A model
+ * whose reasoning cannot be steered is more honestly described as having no
+ * control than as having one that errors.
+ */
+export type ThinkingControl = 'adaptive' | 'always-on' | 'effort' | 'openrouter' | 'budget' | 'none';
+
+const ADAPTIVE_THINKING = new Set<string>(['claude-opus-4-8', 'claude-opus-4-7', 'claude-sonnet-5']);
+const ALWAYS_THINKING = new Set<string>(['claude-fable-5', 'claude-mythos-5']);
+
+/** Grok models that actually accept `reasoning_effort`. Grok 4 is not one of them. */
+const XAI_EFFORT = /^grok-(3-mini|4-1|4-3|4-5|5)/;
+
+/**
+ * How this target's reasoning mode must be expressed, if at all.
+ *
+ * A model the catalog does not know by name falls back on the descriptor an
+ * admin gave it. An unknown *Claude* is assumed to speak the adaptive interface,
+ * since every Anthropic model that still speaks the older one is listed here.
+ */
+export function thinkingControl(
+  target: Pick<ModelTarget, 'provider' | 'modelId'>,
+  descriptor?: ModelDescriptor,
+): ThinkingControl {
+  const model = descriptor ?? findModel(target);
+  if (model && !model.reasoning) return 'none';
+
+  switch (target.provider) {
+    case 'anthropic':
+      if (ALWAYS_THINKING.has(target.modelId)) return 'always-on';
+      return ADAPTIVE_THINKING.has(target.modelId) || !model ? 'adaptive' : 'none';
+
+    case 'openai':
+      return model?.reasoning ? 'effort' : 'none';
+
+    case 'openrouter':
+      return model?.reasoning ? 'openrouter' : 'none';
+
+    case 'google':
+      return model?.reasoning ? 'budget' : 'none';
+
+    case 'xai':
+      return XAI_EFFORT.test(target.modelId) ? 'effort' : 'none';
+
+    default:
+      return 'none';
+  }
+}
+
+/**
+ * DemoBench's effort ladder, mapped onto the one this specific model speaks.
+ *
+ * The ladder is model-dependent, not merely provider-dependent, and getting it
+ * wrong is a 400 rather than a degradation — `gpt-5.6` rejects `minimal`
+ * ("Supported values are: 'none', 'low', 'medium', 'high', and 'xhigh'"), while
+ * the original GPT-5 rejects `none` and `xhigh`. There is no value that is safe
+ * on both, so the model decides which rung it is handed:
+ *
+ *   - **Legacy** (GPT-5, GPT-5 mini): `minimal` is the floor; there is no
+ *     `xhigh`. "Off" therefore means `minimal` — the least thinking on offer,
+ *     which is as close to off as the model goes.
+ *   - **Modern** (GPT-5.1 and later, and the Grok models that take the
+ *     parameter at all): `none` is a real off switch, and `xhigh` exists.
+ *
+ * `max` has no counterpart on either and is clamped to the highest rung the
+ * model does have. Running one notch below what was asked is a smaller lie than
+ * a failed request that gets recorded as the model's incompetence.
+ */
+const LEGACY_OPENAI_EFFORT = /^(gpt-5|gpt-5-mini|o[1-4])(-|$)/;
+
+export function reasoningEffortFor(
+  target: Pick<ModelTarget, 'provider' | 'modelId'>,
+  effort: Effort,
+  enabled: boolean,
+): string {
+  const legacy = target.provider === 'openai' && LEGACY_OPENAI_EFFORT.test(target.modelId);
+
+  if (!enabled) return legacy ? 'minimal' : 'none';
+
+  switch (effort) {
+    case 'low':
+    case 'medium':
+      return effort;
+    case 'high':
+      return 'high';
+    // xAI's ladder stops at `high`; only OpenAI's newer models go above it.
+    case 'xhigh':
+    case 'max':
+      return legacy || target.provider === 'xai' ? 'high' : 'xhigh';
+    default:
+      return 'high';
+  }
 }
 
 export function modelsForProvider(provider: ProviderId): readonly ModelDescriptor[] {

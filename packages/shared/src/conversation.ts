@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ARTIFACT_INSTRUCTION, ONE_SHOT_INSTRUCTION } from './benchmark';
+import { ARTIFACT_INSTRUCTION, ESCAPE_KEY_INSTRUCTION, ONE_SHOT_INSTRUCTION } from './benchmark';
 
 /* -------------------------------------------------------------------------- */
 /*                                  Run modes                                  */
@@ -37,9 +37,51 @@ export const RUN_MODE_LABELS: Readonly<Record<RunMode, string>> = {
 export const CONVERSATION_INSTRUCTION =
   'You are participating in DemoBench. This is a public benchmark. You may receive follow-up instructions asking you to revise your work. Produce your highest-quality answer at every turn.';
 
-/** Prepended to every turn after the first, so the artifact contract still binds. */
+/**
+ * Said once, in the system prompt of a conversation run, instead of being
+ * re-appended to every follow-up message the operator sends.
+ */
 export const FOLLOW_UP_INSTRUCTION =
-  'Apply the requested change and respond with the complete, updated, self-contained HTML document. Output only the HTML document.';
+  'On every follow-up, apply the requested change and respond with the complete, updated, self-contained HTML document — never a diff, a fragment, or a description of the change.';
+
+/* -------------------------------------------------------------------------- */
+/*                              The system prompt                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The one place DemoBench speaks to a model.
+ *
+ * Everything the benchmark itself has to say — the artifact contract, the
+ * reserved Escape key, and the promise about how many shots the model gets —
+ * goes in the system prompt, and the user message is left as exactly the text
+ * the operator wrote. Previously the contract was appended to the user's prompt
+ * *and* an operator could put a system prompt on the run that repeated it, so a
+ * model could be told the same rule twice in two voices, and the challenge page
+ * showed a prompt that was not the string that had been sent.
+ *
+ * The operator's own system prompt, when there is one, is appended below the
+ * benchmark's rules: it can add to the brief, not overwrite the contract that
+ * makes the results comparable.
+ *
+ * Composed at dispatch, from the run's stored snapshot — so a run always reports
+ * the operator text it was given, and the framing around it is a function of the
+ * mode rather than a second thing to store.
+ */
+export function composeSystemPrompt(mode: RunMode, operatorSystemPrompt?: string | null): string {
+  const closing = mode === 'one-shot' ? ONE_SHOT_INSTRUCTION : CONVERSATION_INSTRUCTION;
+
+  const sections = [
+    closing,
+    ARTIFACT_INSTRUCTION,
+    ESCAPE_KEY_INSTRUCTION,
+    ...(mode === 'conversation' ? [FOLLOW_UP_INSTRUCTION] : []),
+  ];
+
+  const operator = operatorSystemPrompt?.trim();
+  if (operator) sections.push(operator);
+
+  return sections.join('\n\n');
+}
 
 /* -------------------------------------------------------------------------- */
 /*                                  Messages                                   */
@@ -52,21 +94,18 @@ export const chatMessageSchema = z.object({
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 /**
- * The prompt for the first turn: the operator's text, the artifact contract, and
- * the instruction that corresponds to the run's mode.
+ * What actually goes in the user message: the operator's text, and nothing else.
+ *
+ * The instructions that used to be bolted onto the end of it now live in the
+ * system prompt (see `composeSystemPrompt`). The function survives because the
+ * whole pipeline is built around a *composed* prompt being stored on the turn
+ * and replayed byte-for-byte by retries and by models added later — and that
+ * remains true; the composition is simply the identity now. Runs recorded before
+ * this change keep their appended text in `run_turns.composed_prompt`, which is
+ * what those models really saw, and is never rewritten.
  */
-export function composeFirstTurn(prompt: string, mode: RunMode): string {
-  const closing = mode === 'one-shot' ? ONE_SHOT_INSTRUCTION : CONVERSATION_INSTRUCTION;
-  return `${prompt.trim()}\n\n${ARTIFACT_INSTRUCTION}\n\n${closing}`;
-}
-
-/** The prompt for every subsequent turn. Only ever used in conversation mode. */
-export function composeFollowUpTurn(prompt: string): string {
-  return `${prompt.trim()}\n\n${FOLLOW_UP_INSTRUCTION}`;
-}
-
-export function composeTurn(prompt: string, mode: RunMode, turnIndex: number): string {
-  return turnIndex === 0 ? composeFirstTurn(prompt, mode) : composeFollowUpTurn(prompt);
+export function composeTurn(prompt: string, _mode: RunMode, _turnIndex: number): string {
+  return prompt.trim();
 }
 
 /**

@@ -110,6 +110,29 @@ export const setResultStatsVisibleSchema = z.object({
   statsVisible: z.boolean(),
 });
 
+/**
+ * Chooses the artifact that represents a challenge on the Explore grid.
+ *
+ * `resultId: null` hands the choice back to the automatic rule (most-voted,
+ * falling back to the first that worked). Which artifact is on the card and which
+ * artifact *won* are separate claims, and this only makes the first one.
+ */
+export const setBenchmarkPreviewSchema = z.object({
+  benchmarkId: z.string().min(1),
+  resultId: z.string().min(1).nullable(),
+});
+export type SetBenchmarkPreviewInput = z.infer<typeof setBenchmarkPreviewSchema>;
+
+/**
+ * Files one model's answer into an existing challenge, from whatever run it was
+ * produced in. See `saveResultToBenchmark`.
+ */
+export const saveResultToBenchmarkSchema = z.object({
+  resultId: z.string().min(1),
+  benchmarkId: z.string().min(1),
+});
+export type SaveResultToBenchmarkInput = z.infer<typeof saveResultToBenchmarkSchema>;
+
 /* -------------------------------------------------------------------------- */
 /*                                   Retries                                   */
 /* -------------------------------------------------------------------------- */
@@ -236,4 +259,21 @@ export type RunnerEvent =
       modelVersion: string | null;
     }
   | { type: 'result.failed'; targetKey: string; error: string; latencyMs: number }
-  | { type: 'run.completed'; runId: string; status: RunStatus; at: number };
+  | {
+      type: 'run.completed';
+      runId: string;
+      status: RunStatus;
+      at: number;
+      /**
+       * The row id each model's answer was stored under, once the turn has been
+       * persisted.
+       *
+       * The live console needs these. Without them a column that has just
+       * finished answering knows everything about its result except where it
+       * lives, so every admin action keyed on a stored row — filing the answer
+       * into a challenge, hiding its stats — is unavailable until the page is
+       * reloaded. Absent on the runner's own `run.completed`, which fires before
+       * anything is written.
+       */
+      results?: readonly { targetKey: string; resultId: string }[];
+    };

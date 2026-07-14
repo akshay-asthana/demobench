@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { ProviderRequestError } from '@demobench/shared';
-import { findModel, resolveMaxOutputTokens } from '../catalog';
+import { findModel, resolveMaxOutputTokens, thinkingControl } from '../catalog';
 import {
   LatencyTimer,
   toUsage,
@@ -13,11 +13,15 @@ import {
 /**
  * Anthropic adapter.
  *
- * Two provider-specific behaviours the generic path cannot express:
+ * Three provider-specific behaviours the generic path cannot express:
  *
- * 1. `temperature` / `top_p` / `top_k` were removed on Opus 4.8, Opus 4.7,
- *    Sonnet 5, and Fable 5 — sending any of them returns HTTP 400. The catalog
- *    marks those models `supportsSamplingParams: false` and we omit the fields.
+ * 1. **Thinking is always stated, never left to the default.** Omitting
+ *    `thinking` leaves Opus 4.8/4.7 with thinking off but runs Sonnet 5 with
+ *    adaptive thinking *on*, so a run that says nothing has not run its models
+ *    alike. Whatever the run chose is sent explicitly — `adaptive` or `disabled`
+ *    — along with `output_config.effort` when the model takes one. Fable 5 is
+ *    the exception: its thinking cannot be switched off (an explicit `disabled`
+ *    is a 400), so the parameter is omitted and it thinks regardless.
  *
  * 2. Safety classifiers can decline a request with a successful HTTP 200 and
  *    `stop_reason: "refusal"`, in which case `content` is empty or partial.
@@ -25,9 +29,12 @@ import {
  *    checked first and surfaced as a normal failed result — a refusal is itself
  *    a legitimate benchmark outcome.
  *
- * Thinking is deliberately left unset. On Opus 4.8/4.7 that means the model runs
- * without extended thinking, which keeps the one-shot artifact task comparable
- * across providers that have no thinking mode at all.
+ * 3. A request that hits the output ceiling returns HTTP 200 with a truncated
+ *    document, which fails HTML extraction and reads as model incompetence.
+ *    `stop_reason: "max_tokens"` is therefore raised as its own error, naming
+ *    the cap, so the operator raises the limit instead of blaming the model.
+ *
+ * Sampling parameters are never sent, to any Claude. See `GenerationParams`.
  */
 export const anthropicAdapter: ModelAdapter = {
   provider: 'anthropic',
@@ -42,15 +49,28 @@ export const anthropicAdapter: ModelAdapter = {
     });
 
     const descriptor = request.descriptor ?? findModel({ provider: 'anthropic', modelId: request.modelId });
-    // Defaults to false for Anthropic: the frontier models reject sampling
-    // params, so an unknown Claude model is assumed to be one of them.
-    const acceptsSampling = descriptor?.supportsSamplingParams ?? false;
     const maxTokens = resolveMaxOutputTokens(
       { provider: 'anthropic', modelId: request.modelId },
       request.params.maxOutputTokens,
       descriptor,
       request.params.useModelMaximum,
     );
+    const control = thinkingControl({ provider: 'anthropic', modelId: request.modelId }, descriptor);
+    const thinks = request.params.thinkingEnabled ?? false;
+
+    // `adaptive` and `output_config` postdate the pinned SDK's types but are
+    // accepted on the wire and passed through verbatim, so the extras are cast
+    // in rather than dropped. Upgrading the SDK removes the need for the cast,
+    // not the fields.
+    const reasoning: Record<string, unknown> =
+      control === 'adaptive'
+        ? {
+            thinking: thinks ? { type: 'adaptive' } : { type: 'disabled' },
+            ...(thinks ? { output_config: { effort: request.params.effort ?? 'high' } } : {}),
+          }
+        : control === 'always-on'
+          ? { output_config: { effort: request.params.effort ?? 'high' } }
+          : {};
 
     const timer = new LatencyTimer();
 
@@ -66,14 +86,8 @@ export const anthropicAdapter: ModelAdapter = {
             role: message.role,
             content: message.content,
           })),
-          // Only forward sampling params to models that still accept them.
-          ...(acceptsSampling
-            ? {
-                temperature: request.params.temperature,
-                ...(request.params.topP !== undefined ? { top_p: request.params.topP } : {}),
-              }
-            : {}),
-        },
+          ...reasoning,
+        } as Anthropic.MessageStreamParams,
         { signal: request.signal },
       );
 
@@ -83,6 +97,16 @@ export const anthropicAdapter: ModelAdapter = {
       });
 
       const message = await stream.finalMessage();
+
+      if (message.stop_reason === 'max_tokens') {
+        throw new ProviderRequestError(
+          'anthropic',
+          undefined,
+          `Truncated at the ${maxTokens.toLocaleString()}-token output limit before finishing the document.${
+            thinks ? ' Thinking is on for this run and shares that budget.' : ''
+          } Raise the output limit and retry.`,
+        );
+      }
 
       if (message.stop_reason === 'refusal') {
         // `stop_details` is populated only on refusals and is not yet in the
@@ -113,7 +137,7 @@ export const anthropicAdapter: ModelAdapter = {
         modelVersion: message.model,
         timeToFirstTokenMs: timer.timeToFirstTokenMs,
         latencyMs: timer.elapsedMs,
-        samplingParamsOmitted: !acceptsSampling,
+        samplingParamsOmitted: true,
       };
     } catch (error) {
       if (error instanceof ProviderRequestError) throw error;
